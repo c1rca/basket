@@ -1,0 +1,31 @@
+# Local runtime data and per-instance settings
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.json
+!package.json
+!package-lock.json
+
+# Dependencies and generated files
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+coverage/
+.nyc_output/
+
+# Logs, backups, editor and OS files
+*.log
+backups/
+*.bak
+.DS_Store
+.idea/
+.vscode/
+
+# Hermes/session artifacts
+.hermes/
+plans/

@@ -1,0 +1,15 @@
+services:
+  basket:
+    build: .
+    ports:
+      - "127.0.0.1:4187:4173"
+    environment:
+      PORT: "4173"
+      DATA_FILE: /app/data/grocery.json
+      HOUSEHOLD_INITIALS: ${HOUSEHOLD_INITIALS:-}
+    volumes:
+      - basket-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  basket-data:
