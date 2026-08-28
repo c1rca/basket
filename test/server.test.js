@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { rankedSuggestions, cleanName, validateRecipeUrl, splitIngredient, migrateMeasurements, householdInitials } from '../server.js';
 
+test('brand uses a carrot emoji beside Basket', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /<span class="brand-mark" aria-hidden="true">🥕<\/span><span>Basket<\/span>/);
+});
+
 test('recipe dismissal controls are non-submit buttons', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(html, /class="dialog-close" type="button"/);
