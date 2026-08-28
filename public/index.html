@@ -30,12 +30,12 @@
     <button id="recipe-button" class="recipe-button" type="button">✦ Add from recipe link</button>
     <dialog id="recipe-dialog" class="recipe-dialog" aria-labelledby="recipe-title">
       <form id="recipe-form" class="recipe-form" method="dialog">
-        <div class="dialog-heading"><div><p class="eyebrow">Recipe import</p><h2 id="recipe-title">Paste a recipe link</h2></div><button class="dialog-close" value="cancel" aria-label="Close">×</button></div>
+        <div class="dialog-heading"><div><p class="eyebrow">Recipe import</p><h2 id="recipe-title">Paste a recipe link</h2></div><button class="dialog-close" type="button" aria-label="Close">×</button></div>
         <label for="recipe-url">Recipe URL</label>
         <input id="recipe-url" type="url" inputmode="url" placeholder="https://…" required>
         <p id="recipe-help" class="recipe-help">We’ll show the ingredients before adding anything.</p>
         <div id="recipe-preview" hidden></div>
-        <div class="dialog-actions"><button id="recipe-cancel" class="secondary" value="cancel">Cancel</button><button id="recipe-submit" class="add-button" value="default">Find ingredients</button></div>
+        <div class="dialog-actions"><button id="recipe-cancel" class="secondary" type="button">Cancel</button><button id="recipe-submit" class="add-button" value="default">Find ingredients</button></div>
       </form>
     </dialog>
     <section id="popular-section" class="popular" aria-labelledby="popular-title">

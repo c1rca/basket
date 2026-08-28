@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const els = { form: $('#add-form'), input: $('#item-input'), list: $('#list'), popular: $('#popular'), suggestions: $('#suggestions'), empty: $('#empty'), clear: $('#clear'), count: $('#count'), date: $('#date'), toast: $('#toast'), people: $('#people'), recipeButton: $('#recipe-button'), recipeDialog: $('#recipe-dialog'), recipeForm: $('#recipe-form'), recipeUrl: $('#recipe-url'), recipeHelp: $('#recipe-help'), recipePreview: $('#recipe-preview'), recipeSubmit: $('#recipe-submit'), recipeCancel: $('#recipe-cancel') };
+const els = { form: $('#add-form'), input: $('#item-input'), list: $('#list'), popular: $('#popular'), suggestions: $('#suggestions'), empty: $('#empty'), clear: $('#clear'), count: $('#count'), date: $('#date'), toast: $('#toast'), people: $('#people'), recipeButton: $('#recipe-button'), recipeDialog: $('#recipe-dialog'), recipeForm: $('#recipe-form'), recipeUrl: $('#recipe-url'), recipeHelp: $('#recipe-help'), recipePreview: $('#recipe-preview'), recipeSubmit: $('#recipe-submit'), recipeCancel: $('#recipe-cancel'), recipeClose: $('.dialog-close') };
 let model = { items: [], suggestions: [], people: [] };
 let suggestTimer;
 
@@ -148,6 +148,7 @@ els.clear.addEventListener('click', async () => {
 });
 els.recipeButton.addEventListener('click', () => { resetRecipeDialog(); els.recipeDialog.showModal(); els.recipeUrl.focus(); });
 els.recipeCancel.addEventListener('click', () => els.recipeDialog.close());
+els.recipeClose.addEventListener('click', () => els.recipeDialog.close());
 els.recipeForm.addEventListener('submit', event => { event.preventDefault(); els.recipePreview.hidden ? importRecipe() : addSelectedIngredients(); });
 document.addEventListener('click', event => { if (!event.target.closest('.composer')) els.suggestions.hidden = true; });
 refresh().catch(error => { toast(error.message); els.empty.hidden = false; });

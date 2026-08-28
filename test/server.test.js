@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { rankedSuggestions, cleanName, validateRecipeUrl, splitIngredient, migrateMeasurements, householdInitials } from '../server.js';
+
+test('recipe dismissal controls are non-submit buttons', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /class="dialog-close" type="button"/);
+  assert.match(html, /id="recipe-cancel" class="secondary" type="button"/);
+});
 
 test('cleans and consistently capitalizes item names at the boundary', () => {
   assert.equal(cleanName('  oat   milk  '), 'Oat milk');
