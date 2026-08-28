@@ -82,6 +82,12 @@ export function rankedSuggestions(history, query = '', exclude = []) {
     .sort((a, b) => (b.count - a.count) || (new Date(b.lastAdded) - new Date(a.lastAdded)) || a.name.localeCompare(b.name))
     .slice(0, q ? 6 : 15);
 }
+export function removeUsual(history, name) {
+  const key = normalized(name);
+  if (!history[key]) return false;
+  delete history[key];
+  return true;
+}
 async function load() {
   try { return JSON.parse(await readFile(dataFile, 'utf8')); }
   catch (error) {
@@ -164,6 +170,12 @@ async function api(req, res, url) {
     if (!result.added.length && !result.duplicates.length) return send(res, 422, { error: 'Choose at least one ingredient.' });
     await persist();
     return send(res, 201, { ...payload(), ...result });
+  }
+  const usual = url.pathname.match(/^\/api\/usuals\/([^/]+)$/);
+  if (usual && req.method === 'DELETE') {
+    if (!removeUsual(state.history, decodeURIComponent(usual[1]))) return send(res, 404, { error: 'Usual not found.' });
+    await persist();
+    return send(res, 200, payload());
   }
   const match = url.pathname.match(/^\/api\/items\/([^/]+)$/);
   if (match && req.method === 'PATCH') {

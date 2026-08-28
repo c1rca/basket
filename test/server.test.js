@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { rankedSuggestions, cleanName, validateRecipeUrl, splitIngredient, migrateMeasurements, householdInitials } from '../server.js';
+import { rankedSuggestions, cleanName, validateRecipeUrl, splitIngredient, migrateMeasurements, householdInitials, removeUsual } from '../server.js';
+
+test('usuals include an accessible delete context menu', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="usual-menu"[^>]*role="menu"/);
+  assert.match(html, /id="usual-delete"[^>]*>Delete usual<\/button>/);
+});
 
 test('carrot icon uses the requested dark green background', async () => {
   const css = await readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
@@ -36,6 +42,13 @@ test('ranks history, filters query, and excludes current items', () => {
   };
   assert.deepEqual(rankedSuggestions(history, 'milk', ['Milk']).map(x => x.name), ['Oat milk']);
   assert.deepEqual(rankedSuggestions(history).map(x => x.name), ['Eggs', 'Milk', 'Oat milk']);
+});
+
+test('removes one usual without changing other saved history', () => {
+  const history = { eggs: { name: 'Eggs' }, milk: { name: 'Milk' } };
+  assert.equal(removeUsual(history, 'eggs'), true);
+  assert.deepEqual(history, { milk: { name: 'Milk' } });
+  assert.equal(removeUsual(history, 'Bread'), false);
 });
 
 test('accepts a public https recipe URL', () => {

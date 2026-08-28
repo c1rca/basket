@@ -1,7 +1,21 @@
 const $ = selector => document.querySelector(selector);
-const els = { form: $('#add-form'), input: $('#item-input'), list: $('#list'), popular: $('#popular'), suggestions: $('#suggestions'), empty: $('#empty'), clear: $('#clear'), count: $('#count'), date: $('#date'), toast: $('#toast'), people: $('#people'), recipeButton: $('#recipe-button'), recipeDialog: $('#recipe-dialog'), recipeForm: $('#recipe-form'), recipeUrl: $('#recipe-url'), recipeHelp: $('#recipe-help'), recipePreview: $('#recipe-preview'), recipeSubmit: $('#recipe-submit'), recipeCancel: $('#recipe-cancel'), recipeClose: $('.dialog-close') };
+const els = { form: $('#add-form'), input: $('#item-input'), list: $('#list'), popular: $('#popular'), suggestions: $('#suggestions'), empty: $('#empty'), clear: $('#clear'), count: $('#count'), date: $('#date'), toast: $('#toast'), people: $('#people'), recipeButton: $('#recipe-button'), recipeDialog: $('#recipe-dialog'), recipeForm: $('#recipe-form'), recipeUrl: $('#recipe-url'), recipeHelp: $('#recipe-help'), recipePreview: $('#recipe-preview'), recipeSubmit: $('#recipe-submit'), recipeCancel: $('#recipe-cancel'), recipeClose: $('.dialog-close'), usualMenu: $('#usual-menu'), usualDelete: $('#usual-delete') };
 let model = { items: [], suggestions: [], people: [] };
 let suggestTimer;
+let usualMenuName = '';
+let longPressTimer;
+let ignoreUsualClickUntil = 0;
+
+function closeUsualMenu() { els.usualMenu.hidden = true; usualMenuName = ''; }
+function openUsualMenu(name, x, y) {
+  usualMenuName = name;
+  els.usualMenu.hidden = false;
+  const { width, height } = els.usualMenu.getBoundingClientRect();
+  els.usualMenu.style.left = `${Math.min(x, innerWidth - width - 8)}px`;
+  els.usualMenu.style.top = `${Math.min(y, innerHeight - height - 8)}px`;
+  els.usualDelete.textContent = `Delete ${name}`;
+  els.usualDelete.focus();
+}
 
 els.date.textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
 const escapeHtml = text => text.replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
@@ -42,7 +56,7 @@ function renderSummary() {
   els.empty.hidden = model.items.length > 0;
 }
 function renderPopular() {
-  els.popular.innerHTML = model.suggestions.slice(0, 15).map(x => `<button class="chip" data-name="${escapeHtml(x.name)}">+ ${escapeHtml(x.name)}</button>`).join('');
+  els.popular.innerHTML = model.suggestions.slice(0, 15).map(x => `<button class="chip" data-name="${escapeHtml(x.name)}" aria-haspopup="menu">+ ${escapeHtml(x.name)}</button>`).join('');
   $('#popular-section').hidden = !model.suggestions.length;
 }
 function renderSuggestions(suggestions) {
@@ -118,9 +132,31 @@ els.input.addEventListener('keydown', event => {
 els.suggestions.addEventListener('click', event => { const button = event.target.closest('[data-name]'); if (button) add(button.dataset.name); });
 els.popular.addEventListener('click', async event => {
   const button = event.target.closest('[data-name]');
-  if (!button) return;
+  if (!button || Date.now() < ignoreUsualClickUntil) return;
   button.classList.add('added');
   await add(button.dataset.name);
+});
+els.popular.addEventListener('contextmenu', event => {
+  const button = event.target.closest('[data-name]');
+  if (!button) return;
+  event.preventDefault();
+  openUsualMenu(button.dataset.name, event.clientX, event.clientY);
+});
+els.popular.addEventListener('pointerdown', event => {
+  const button = event.target.closest('[data-name]');
+  if (!button || event.pointerType === 'mouse') return;
+  clearTimeout(longPressTimer);
+  longPressTimer = setTimeout(() => {
+    ignoreUsualClickUntil = Date.now() + 500;
+    openUsualMenu(button.dataset.name, event.clientX, event.clientY);
+  }, 550);
+});
+for (const eventName of ['pointerup', 'pointercancel', 'pointermove']) els.popular.addEventListener(eventName, () => clearTimeout(longPressTimer));
+els.usualDelete.addEventListener('click', async () => {
+  const name = usualMenuName;
+  closeUsualMenu();
+  if (!name) return;
+  try { model = await request(`/api/usuals/${encodeURIComponent(name)}`, { method: 'DELETE' }); render(); toast(`${name} removed from usuals`); } catch (error) { toast(error.message); }
 });
 els.list.addEventListener('click', async event => {
   const row = event.target.closest('.item');
@@ -151,4 +187,6 @@ els.recipeCancel.addEventListener('click', () => els.recipeDialog.close());
 els.recipeClose.addEventListener('click', () => els.recipeDialog.close());
 els.recipeForm.addEventListener('submit', event => { event.preventDefault(); els.recipePreview.hidden ? importRecipe() : addSelectedIngredients(); });
 document.addEventListener('click', event => { if (!event.target.closest('.composer')) els.suggestions.hidden = true; });
+document.addEventListener('pointerdown', event => { if (!event.target.closest('#usual-menu, #popular')) closeUsualMenu(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeUsualMenu(); });
 refresh().catch(error => { toast(error.message); els.empty.hidden = false; });
