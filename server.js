@@ -161,8 +161,15 @@ async function persist() {
   });
   return writeQueue;
 }
+const securityHeaders = {
+  'Content-Security-Policy': "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY'
+};
 const send = (res, status, value) => {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(status, { ...securityHeaders, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(value));
 };
 async function body(req) {
@@ -321,7 +328,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
 async function serve(req, res, url) {
   if (url.pathname === '/vendor/simplewebauthn-browser.js') {
     const content = await readFile(join(root, 'node_modules', '@simplewebauthn', 'browser', 'dist', 'bundle', 'index.umd.min.js'));
-    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=31536000, immutable' });
+    res.writeHead(200, { ...securityHeaders, 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=31536000, immutable' });
     return res.end(content);
   }
   const requested = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
@@ -329,7 +336,7 @@ async function serve(req, res, url) {
   if (!path.startsWith(publicDir)) return send(res, 403, { error: 'Forbidden.' });
   try {
     const content = await readFile(path);
-    res.writeHead(200, { 'Content-Type': types[extname(path)] || 'application/octet-stream', 'Cache-Control': extname(path) === '.html' ? 'no-store' : 'no-cache' });
+    res.writeHead(200, { ...securityHeaders, 'Content-Type': types[extname(path)] || 'application/octet-stream', 'Cache-Control': extname(path) === '.html' ? 'no-store' : 'no-cache' });
     res.end(content);
   } catch { send(res, 404, { error: 'Not found.' }); }
 }
@@ -345,6 +352,7 @@ export async function createServer({ env = process.env } = {}) {
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, { ok: true });
       if (url.pathname.startsWith('/api/auth/')) { await authApi(req, res, url, authConfig, authData, sessions, ceremonies, authWriter); return; }
       if (url.pathname.startsWith('/api/') && authConfig.mode === 'passkey') {
         const session = parseCookies(req.headers.cookie).basket_session;

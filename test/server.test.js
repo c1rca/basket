@@ -33,6 +33,21 @@ test('auth off remains the default and preserves anonymous list access', async (
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
+test('health is public and every response carries baseline browser security headers', async () => {
+  const { server } = await authServer();
+  try {
+    const health = await request(server, '/healthz');
+    assert.equal(health.status, 200);
+    assert.deepEqual(health.body, { ok: true });
+    assert.equal(health.headers.get('cache-control'), 'no-store');
+    assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(health.headers.get('x-frame-options'), 'DENY');
+    assert.equal(health.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.match(health.headers.get('content-security-policy'), /default-src 'self'/);
+    assert.equal(health.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 test('passkey mode protects list data and reports unauthenticated status', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'basket-token-'));
   const tokenFile = join(dir, 'bootstrap-token');
