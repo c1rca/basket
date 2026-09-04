@@ -208,7 +208,7 @@ els.clear.addEventListener('click', async () => {
   try { model = await request('/api/completed', { method: 'DELETE' }); render(); toast('Checked items cleared'); } catch (error) { toast(error.message); }
 });
 els.signOut.addEventListener('click', async () => {
-  try { await request('/api/auth/logout', { method: 'POST' }); showLogin(); els.authStatus.textContent = 'Signed out. Sign in with your passkey to continue.'; }
+  try { await request('/api/auth/logout', { method: 'POST' }); await initializeAuth(); els.authStatus.textContent = 'Signed out. Sign in with your passkey to continue.'; }
   catch (error) { toast(error.message); }
 });
 els.recipeButton.addEventListener('click', () => { resetRecipeDialog(); els.recipeDialog.showModal(); els.recipeUrl.focus(); });

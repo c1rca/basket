@@ -51,4 +51,5 @@ test('authenticated shell includes an accessible sign-out control and client res
   assert.match(app, /res\.status === 401/);
   assert.match(app, /showLogin\(\)/);
   assert.match(app, /api\/auth\/logout/);
+  assert.match(app, /api\/auth\/logout[\s\S]*?await initializeAuth\(\)/);
 });
