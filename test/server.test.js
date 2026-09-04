@@ -48,6 +48,15 @@ test('health is public and every response carries baseline browser security head
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
+test('Compose applies service security controls and uses the health endpoint', async () => {
+  const compose = await readFile(new URL('../docker-compose.yml', import.meta.url), 'utf8');
+  assert.match(compose, /read_only: true/);
+  assert.match(compose, /cap_drop:\n\s+- ALL/);
+  assert.match(compose, /no-new-privileges:true/);
+  assert.match(compose, /healthcheck:/);
+  assert.match(compose, /require\('http'\)\.get\('http:\/\/127\.0\.0\.1:4173\/healthz'/);
+});
+
 test('passkey mode protects list data and reports unauthenticated status', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'basket-token-'));
   const tokenFile = join(dir, 'bootstrap-token');

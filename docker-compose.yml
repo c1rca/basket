@@ -7,8 +7,27 @@ services:
       PORT: "4173"
       DATA_FILE: /app/data/grocery.json
       HOUSEHOLD_INITIALS: ${HOUSEHOLD_INITIALS:-}
+      AUTH_MODE: ${AUTH_MODE:-off}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+      AUTH_DATA_FILE: /app/data/auth.json
+      BOOTSTRAP_TOKEN_FILE: /run/secrets/basket-bootstrap-token
     volumes:
       - basket-data:/app/data
+      - ${BOOTSTRAP_TOKEN_FILE:-./.missing-bootstrap-token}:/run/secrets/basket-bootstrap-token:ro
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:4173/healthz', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
 volumes:
