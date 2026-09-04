@@ -3,7 +3,7 @@
 A small, shared grocery list with fast add/complete controls, suggestions based on prior items, and an optional recipe-link importer. Recipe ingredients are reviewed before adding; quantities and preparation notes stay as secondary list detail while suggestions learn only the grocery name.
 
 <p align="center">
-  <img src="docs/basket-mobile.png" alt="Basket in dark mode on mobile showing usual grocery suggestions and a mixed checked and unchecked shopping list" width="390">
+  <img src="docs/basket-mobile.png?v=28b8b31" alt="Basket in dark mode on mobile showing usual grocery suggestions and a mixed checked and unchecked shopping list" width="390">
 </p>
 
 ## Run with Docker Compose
