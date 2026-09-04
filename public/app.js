@@ -1,5 +1,7 @@
+const { startAuthentication, startRegistration } = window.SimpleWebAuthnBrowser;
+
 const $ = selector => document.querySelector(selector);
-const els = { form: $('#add-form'), input: $('#item-input'), list: $('#list'), popular: $('#popular'), suggestions: $('#suggestions'), empty: $('#empty'), clear: $('#clear'), count: $('#count'), date: $('#date'), toast: $('#toast'), people: $('#people'), recipeButton: $('#recipe-button'), recipeDialog: $('#recipe-dialog'), recipeForm: $('#recipe-form'), recipeUrl: $('#recipe-url'), recipeHelp: $('#recipe-help'), recipePreview: $('#recipe-preview'), recipeSubmit: $('#recipe-submit'), recipeCancel: $('#recipe-cancel'), recipeClose: $('.dialog-close'), usualMenu: $('#usual-menu'), usualDelete: $('#usual-delete') };
+const els = { form: $('#add-form'), input: $('#item-input'), list: $('#list'), popular: $('#popular'), suggestions: $('#suggestions'), empty: $('#empty'), clear: $('#clear'), count: $('#count'), date: $('#date'), toast: $('#toast'), people: $('#people'), recipeButton: $('#recipe-button'), recipeDialog: $('#recipe-dialog'), recipeForm: $('#recipe-form'), recipeUrl: $('#recipe-url'), recipeHelp: $('#recipe-help'), recipePreview: $('#recipe-preview'), recipeSubmit: $('#recipe-submit'), recipeCancel: $('#recipe-cancel'), recipeClose: $('.dialog-close'), usualMenu: $('#usual-menu'), usualDelete: $('#usual-delete'), authScreen: $('#auth-screen'), appShell: $('#app-shell'), authHelp: $('#auth-help'), authStatus: $('#auth-status'), bootstrapLabel: $('#bootstrap-label'), bootstrapToken: $('#bootstrap-token'), passkeyButton: $('#passkey-button'), signOut: $('#sign-out') };
 let model = { items: [], suggestions: [], people: [] };
 let suggestTimer;
 let usualMenuName = '';
@@ -23,8 +25,31 @@ const itemLabel = item => item.detail ? `${item.name}, ${item.detail}` : item.na
 async function request(path, options) {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...options });
   const data = await res.json();
+  if (res.status === 401) showLogin();
   if (!res.ok) throw new Error(data.error || 'Could not update the list.');
   return data;
+}
+function showLogin() { els.appShell.hidden = true; els.authScreen.hidden = false; els.signOut.hidden = true; }
+async function unlockWithPasskey(bootstrap) {
+  els.passkeyButton.disabled = true; els.authStatus.textContent = 'Waiting for your passkey…';
+  try {
+    const token = els.bootstrapToken.value;
+    const options = await request(bootstrap ? '/api/auth/register/options' : '/api/auth/login/options', bootstrap ? { method: 'POST', body: JSON.stringify({ bootstrapToken: token }) } : { method: 'POST', body: '{}' });
+    const credential = bootstrap ? await startRegistration({ optionsJSON: options }) : await startAuthentication({ optionsJSON: options });
+    await request(bootstrap ? '/api/auth/register/verify' : '/api/auth/login/verify', { method: 'POST', body: JSON.stringify(bootstrap ? { bootstrapToken: token, response: credential } : { response: credential }) });
+    els.bootstrapToken.value = ''; els.authScreen.hidden = true; els.appShell.hidden = false; els.signOut.hidden = false; await refresh();
+  } catch (error) { els.authStatus.textContent = error.message || 'Passkey verification failed.'; }
+  finally { els.passkeyButton.disabled = false; }
+}
+async function initializeAuth() {
+  const auth = await request('/api/auth/status');
+  if (auth.mode === 'off' || auth.authenticated) { els.signOut.hidden = auth.mode === 'off'; return refresh(); }
+  showLogin();
+  const bootstrap = auth.canBootstrap;
+  els.authHelp.textContent = bootstrap ? 'Enter the one-time bootstrap token, then create the first passkey.' : 'Sign in with the passkey saved to this device.';
+  els.bootstrapLabel.hidden = !bootstrap; els.bootstrapToken.hidden = !bootstrap;
+  els.passkeyButton.textContent = bootstrap ? 'Create passkey' : 'Use passkey';
+  els.passkeyButton.onclick = () => unlockWithPasskey(bootstrap);
 }
 function toast(message) {
   els.toast.textContent = message;
@@ -182,6 +207,10 @@ els.list.addEventListener('click', async event => {
 els.clear.addEventListener('click', async () => {
   try { model = await request('/api/completed', { method: 'DELETE' }); render(); toast('Checked items cleared'); } catch (error) { toast(error.message); }
 });
+els.signOut.addEventListener('click', async () => {
+  try { await request('/api/auth/logout', { method: 'POST' }); showLogin(); els.authStatus.textContent = 'Signed out. Sign in with your passkey to continue.'; }
+  catch (error) { toast(error.message); }
+});
 els.recipeButton.addEventListener('click', () => { resetRecipeDialog(); els.recipeDialog.showModal(); els.recipeUrl.focus(); });
 els.recipeCancel.addEventListener('click', () => els.recipeDialog.close());
 els.recipeClose.addEventListener('click', () => els.recipeDialog.close());
@@ -189,4 +218,4 @@ els.recipeForm.addEventListener('submit', event => { event.preventDefault(); els
 document.addEventListener('click', event => { if (!event.target.closest('.composer')) els.suggestions.hidden = true; });
 document.addEventListener('pointerdown', event => { if (!event.target.closest('#usual-menu, #popular')) closeUsualMenu(); });
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeUsualMenu(); });
-refresh().catch(error => { toast(error.message); els.empty.hidden = false; });
+initializeAuth().catch(error => { els.authScreen.hidden = false; els.appShell.hidden = true; els.authStatus.textContent = error.message || 'Could not check authentication.'; });

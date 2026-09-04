@@ -9,10 +9,13 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <main class="shell">
+  <section id="auth-screen" class="auth-screen" aria-labelledby="auth-title" hidden>
+    <div class="auth-card"><span class="brand-mark" aria-hidden="true">🥕</span><h1 id="auth-title">Unlock Basket</h1><p id="auth-help">Sign in with the passkey saved to this device.</p><label id="bootstrap-label" for="bootstrap-token" hidden>One-time bootstrap token</label><input id="bootstrap-token" type="password" autocomplete="off" hidden><button id="passkey-button" class="add-button" type="button">Use passkey</button><p id="auth-status" role="status" aria-live="polite"></p></div>
+  </section>
+  <main id="app-shell" class="shell">
     <header class="topbar">
       <div class="brand" aria-label="Basket home"><span class="brand-mark" aria-hidden="true">🥕</span><span>Basket</span></div>
-      <div id="people" class="people" aria-label="Shared household list" hidden></div>
+      <div class="header-actions"><div id="people" class="people" aria-label="Shared household list" hidden></div><button id="sign-out" class="sign-out" type="button" aria-label="Sign out" hidden><span aria-hidden="true">↗</span><span>Sign out</span></button></div>
     </header>
     <section class="intro" aria-labelledby="title">
       <p id="date" class="date"></p>
@@ -55,6 +58,7 @@
   </main>
   <div id="usual-menu" class="usual-menu" role="menu" hidden><button id="usual-delete" type="button" role="menuitem">Delete usual</button></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/vendor/simplewebauthn-browser.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

@@ -1,7 +1,76 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { rankedSuggestions, cleanName, validateRecipeUrl, splitIngredient, migrateMeasurements, householdInitials, removeUsual } from '../server.js';
+import { readFile, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { rankedSuggestions, cleanName, validateRecipeUrl, splitIngredient, migrateMeasurements, householdInitials, removeUsual, createAuthConfig, isUnsafeRequestOriginAllowed, createServer } from '../server.js';
+
+async function request(server, path, { method = 'GET', headers = {}, body } = {}) {
+  const address = server.address();
+  const response = await fetch(`http://127.0.0.1:${address.port}${path}`, { method, headers, body });
+  return { status: response.status, headers: response.headers, body: await response.json() };
+}
+
+async function authServer(env = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'basket-auth-'));
+  const server = await createServer({ env: { DATA_FILE: join(dir, 'grocery.json'), AUTH_DATA_FILE: join(dir, 'auth.json'), ...env } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { server, dir };
+}
+
+test('passkey mode fails closed unless its complete secure configuration is present', async () => {
+  assert.throws(() => createAuthConfig({ AUTH_MODE: 'passkey' }), /PUBLIC_ORIGIN/);
+  assert.throws(() => createAuthConfig({ AUTH_MODE: 'passkey', PUBLIC_ORIGIN: 'http://basket.test', WEBAUTHN_RP_ID: 'basket.test', BOOTSTRAP_TOKEN_FILE: '/missing' }), /https/);
+  assert.throws(() => createAuthConfig({ AUTH_MODE: 'unexpected' }), /AUTH_MODE/);
+});
+
+test('auth off remains the default and preserves anonymous list access', async () => {
+  assert.deepEqual(createAuthConfig({}), { mode: 'off' });
+  const { server } = await authServer();
+  try {
+    const result = await request(server, '/api/list');
+    assert.equal(result.status, 200);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('passkey mode protects list data and reports unauthenticated status', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'basket-token-'));
+  const tokenFile = join(dir, 'bootstrap-token');
+  await writeFile(tokenFile, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
+  const { server } = await authServer({ AUTH_MODE: 'passkey', PUBLIC_ORIGIN: 'https://basket.test', WEBAUTHN_RP_ID: 'basket.test', BOOTSTRAP_TOKEN_FILE: tokenFile });
+  try {
+    assert.deepEqual((await request(server, '/api/auth/status')).body, { mode: 'passkey', authenticated: false, canBootstrap: true });
+    assert.equal((await request(server, '/api/list')).status, 401);
+    assert.equal((await request(server, '/api/items', { method: 'POST', headers: { Origin: 'https://basket.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Milk' }) })).status, 401);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('cookie-authenticated unsafe requests require the configured origin', () => {
+  assert.equal(isUnsafeRequestOriginAllowed('https://basket.test', 'https://basket.test'), true);
+  assert.equal(isUnsafeRequestOriginAllowed('https://evil.test', 'https://basket.test'), false);
+  assert.equal(isUnsafeRequestOriginAllowed(undefined, 'https://basket.test'), false);
+});
+
+test('serves the pinned WebAuthn browser bundle without exposing node_modules', async () => {
+  const { server } = await authServer();
+  try {
+    const address = server.address();
+    const response = await fetch(`http://127.0.0.1:${address.port}/vendor/simplewebauthn-browser.js`);
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /SimpleWebAuthnBrowser/);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('login screen ships a passkey enrollment and sign-in contract', async () => {
+  const [html, app] = await Promise.all([
+    readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../public/app.js', import.meta.url), 'utf8')
+  ]);
+  assert.match(html, /id="auth-screen"/);
+  assert.match(html, /id="passkey-button"/);
+  assert.match(app, /startRegistration/);
+  assert.match(app, /startAuthentication/);
+});
 
 test('usuals include an accessible delete context menu', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');

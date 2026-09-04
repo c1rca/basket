@@ -1,19 +1,74 @@
 import http from 'node:http';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(root, 'public');
-const dataFile = process.env.DATA_FILE || join(root, 'data', 'grocery.json');
+let dataFile = process.env.DATA_FILE || join(root, 'data', 'grocery.json');
 const port = Number(process.env.PORT || 4173);
 const execFile = promisify(execFileCallback);
 const starter = ['Milk', 'Bananas', 'Eggs', 'Bread', 'Avocados', 'Apples', 'Chicken', 'Yogurt', 'Coffee', 'Spinach', 'Cheese', 'Pasta'];
 let state;
 let writeQueue = Promise.resolve();
+
+const AUTH_TTL_MS = 43_200_000;
+const CEREMONY_TTL_MS = 300_000;
+const secureToken = () => randomBytes(32).toString('base64url');
+const clearSessionCookie = () => 'basket_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0';
+const ceremonyCookie = token => `basket_ceremony=${encodeURIComponent(token)}; Path=/api/auth; HttpOnly; Secure; SameSite=Strict; Max-Age=300`;
+
+export function createCeremonyStore({ now = Date.now, randomToken = secureToken } = {}) {
+  const entries = new Map();
+  const prune = () => { for (const [token, ceremonies] of entries) { const live = ceremonies.filter(x => x.expiresAt > now()); if (live.length) entries.set(token, live); else entries.delete(token); } };
+  return {
+    issue(type, challenge, token = randomToken()) { prune(); const ceremonies = entries.get(token) || []; ceremonies.push({ type, challenge, expiresAt: now() + CEREMONY_TTL_MS }); entries.set(token, ceremonies); return token; },
+    consume(type, token) { prune(); const ceremonies = entries.get(token); const index = ceremonies?.findIndex(x => x.type === type) ?? -1; if (index < 0) return undefined; const [ceremony] = ceremonies.splice(index, 1); if (!ceremonies.length) entries.delete(token); return ceremony.challenge; },
+    take(type, token) { prune(); return (entries.get(token) || []).filter(x => x.type === type).map(x => x.challenge); },
+    consumeChallenge(type, token, challenge) { const ceremonies = entries.get(token); const index = ceremonies?.findIndex(x => x.type === type && x.challenge === challenge) ?? -1; if (index < 0) return false; ceremonies.splice(index, 1); if (!ceremonies.length) entries.delete(token); return true; }
+  };
+}
+
+export function createSessionStore({ now = Date.now, randomToken = secureToken } = {}) {
+  const sessions = new Map();
+  return { issue() { const id = randomToken(); sessions.set(id, now() + AUTH_TTL_MS); return id; }, isAuthenticated(id) { const expiresAt = sessions.get(id); if (!expiresAt || expiresAt <= now()) { sessions.delete(id); return false; } return true; }, has: id => sessions.has(id), delete: id => sessions.delete(id) };
+}
+
+export function createDurableJsonWriter(file) {
+  let queue = Promise.resolve();
+  const tempNames = [];
+  return { tempNames, write(value) { const snapshot = JSON.stringify(value, null, 2); const temp = `${file}.${randomUUID()}.tmp`; tempNames.push(temp); queue = queue.catch(() => {}).then(async () => { await mkdir(dirname(file), { recursive: true }); await writeFile(temp, snapshot); await rename(temp, file); }); return queue; } };
+}
+
+export function createAuthConfig(env = process.env) {
+  const mode = env.AUTH_MODE || 'off';
+  if (!['off', 'passkey'].includes(mode)) throw new Error('AUTH_MODE must be "off" or "passkey".');
+  if (mode === 'off') return { mode };
+  if (!env.PUBLIC_ORIGIN) throw new Error('PUBLIC_ORIGIN is required when AUTH_MODE=passkey.');
+  let origin;
+  try { origin = new URL(env.PUBLIC_ORIGIN); } catch { throw new Error('PUBLIC_ORIGIN must be an exact https origin.'); }
+  if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('PUBLIC_ORIGIN must be an exact https origin.');
+  if (!env.WEBAUTHN_RP_ID || env.WEBAUTHN_RP_ID !== origin.hostname) throw new Error('WEBAUTHN_RP_ID must exactly match the PUBLIC_ORIGIN hostname.');
+  if (!env.BOOTSTRAP_TOKEN_FILE || !existsSync(env.BOOTSTRAP_TOKEN_FILE)) throw new Error('BOOTSTRAP_TOKEN_FILE must name a readable token file.');
+  const bootstrapToken = readFileSync(env.BOOTSTRAP_TOKEN_FILE, 'utf8').trim();
+  if (!/^(?:[A-Fa-f0-9]{64}|[A-Za-z0-9_-]{43})$/.test(bootstrapToken)) throw new Error('BOOTSTRAP_TOKEN_FILE must contain a 256-bit hex or base64url token.');
+  return { mode, origin: origin.origin, rpID: env.WEBAUTHN_RP_ID, bootstrapToken, dataFile: env.AUTH_DATA_FILE || join(root, 'data', 'auth.json') };
+}
+
+export const isUnsafeRequestOriginAllowed = (origin, expectedOrigin) => origin === expectedOrigin;
+
+function parseCookies(header = '') { return Object.fromEntries(header.split(';').map(x => x.trim().split('=').map(decodeURIComponent)).filter(x => x.length === 2)); }
+function base64url(bytes) { return Buffer.from(bytes).toString('base64url'); }
+function fromBase64url(value) { return Uint8Array.from(Buffer.from(value, 'base64url')); }
+async function loadAuth(file) { try { return JSON.parse(await readFile(file, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return { credentials: [] }; throw error; } }
+function sessionCookie(id) { return `basket_session=${encodeURIComponent(id)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=43200`; }
+function publicCredential(record) { return { id: record.id, publicKey: fromBase64url(record.publicKey), counter: record.counter, transports: record.transports }; }
+
 
 export const cleanName = value => {
   const text = String(value ?? '').trim().replace(/\s+/g, ' ').slice(0, 160);
@@ -153,6 +208,66 @@ async function importRecipe(rawUrl) {
     throw Object.assign(new Error('Could not import that recipe. Try another recipe page.'), { status: 422 });
   }
 }
+async function authApi(req, res, url, config, authData, sessions, ceremonies, authWriter) {
+  const sessionId = parseCookies(req.headers.cookie).basket_session;
+  const authenticated = config.mode === 'passkey' && sessions.isAuthenticated(sessionId);
+  if (req.method === 'GET' && url.pathname === '/api/auth/status') {
+    if (config.mode === 'passkey' && sessionId && !authenticated) res.setHeader('Set-Cookie', clearSessionCookie());
+    return send(res, 200, { mode: config.mode, authenticated, canBootstrap: config.mode === 'passkey' && authData.credentials.length === 0 });
+  }
+  if (config.mode !== 'passkey') return send(res, 404, { error: 'Passkey authentication is disabled.' });
+  if (req.method === 'POST' && url.pathname === '/api/auth/register/options') {
+    const input = await body(req);
+    if (authData.credentials.length || input.bootstrapToken !== config.bootstrapToken) return send(res, 403, { error: 'Bootstrap enrollment is unavailable.' });
+    const options = await generateRegistrationOptions({ rpName: 'Basket', rpID: config.rpID, userName: 'Basket owner', userID: new TextEncoder().encode('basket-owner'), attestationType: 'none', authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
+    const token = ceremonies.issue('registration', options.challenge, parseCookies(req.headers.cookie).basket_ceremony);
+    res.setHeader('Set-Cookie', ceremonyCookie(token));
+    return send(res, 200, options);
+  }
+  if (req.method === 'POST' && url.pathname === '/api/auth/register/verify') {
+    const input = await body(req);
+    if (authData.credentials.length || input.bootstrapToken !== config.bootstrapToken) return send(res, 403, { error: 'Bootstrap enrollment is unavailable.' });
+    const ceremonyToken = parseCookies(req.headers.cookie).basket_ceremony;
+    let verification;
+    for (const expectedChallenge of ceremonies.take('registration', ceremonyToken)) {
+      verification = await verifyRegistrationResponse({ response: input.response, expectedChallenge, expectedOrigin: config.origin, expectedRPID: config.rpID, requireUserVerification: true });
+      if (verification.verified) { ceremonies.consumeChallenge('registration', ceremonyToken, expectedChallenge); break; }
+    }
+    if (!verification?.verified || !verification.registrationInfo) return send(res, 400, { error: 'Passkey registration could not be verified.' });
+    const credential = verification.registrationInfo.credential;
+    authData.credentials.push({ id: credential.id, publicKey: base64url(credential.publicKey), counter: credential.counter, transports: credential.transports || [] });
+    await authWriter.write(authData);
+    const id = sessions.issue();
+    res.setHeader('Set-Cookie', sessionCookie(id)); return send(res, 200, { verified: true });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/auth/login/options') {
+    if (!authData.credentials.length) return send(res, 409, { error: 'No passkey has been enrolled yet.' });
+    const options = await generateAuthenticationOptions({ rpID: config.rpID, userVerification: 'required', allowCredentials: authData.credentials.map(x => ({ id: x.id, transports: x.transports })) });
+    const token = ceremonies.issue('authentication', options.challenge, parseCookies(req.headers.cookie).basket_ceremony);
+    res.setHeader('Set-Cookie', ceremonyCookie(token));
+    return send(res, 200, options);
+  }
+  if (req.method === 'POST' && url.pathname === '/api/auth/login/verify') {
+    const input = await body(req); const record = authData.credentials.find(x => x.id === input.response?.id);
+    if (!record) return send(res, 400, { error: 'Passkey login could not be verified.' });
+    const ceremonyToken = parseCookies(req.headers.cookie).basket_ceremony;
+    let verification;
+    for (const expectedChallenge of ceremonies.take('authentication', ceremonyToken)) {
+      verification = await verifyAuthenticationResponse({ response: input.response, expectedChallenge, expectedOrigin: config.origin, expectedRPID: config.rpID, credential: publicCredential(record), requireUserVerification: true });
+      if (verification.verified) { ceremonies.consumeChallenge('authentication', ceremonyToken, expectedChallenge); break; }
+    }
+    if (!verification?.verified) return send(res, 401, { error: 'Passkey login could not be verified.' });
+    record.counter = verification.authenticationInfo.newCounter; await authWriter.write(authData);
+    const id = sessions.issue();
+    res.setHeader('Set-Cookie', sessionCookie(id)); return send(res, 200, { verified: true });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
+    if (!isUnsafeRequestOriginAllowed(req.headers.origin, config.origin)) return send(res, 403, { error: 'Request origin is not allowed.' });
+    sessions.delete(sessionId); res.setHeader('Set-Cookie', clearSessionCookie()); return send(res, 200, { authenticated: false });
+  }
+  return false;
+}
+
 async function api(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/list') return send(res, 200, payload(url.searchParams.get('q') || ''));
   if (req.method === 'POST' && url.pathname === '/api/recipe-import') return send(res, 200, await importRecipe((await body(req)).url));
@@ -204,6 +319,11 @@ async function api(req, res, url) {
 }
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript' };
 async function serve(req, res, url) {
+  if (url.pathname === '/vendor/simplewebauthn-browser.js') {
+    const content = await readFile(join(root, 'node_modules', '@simplewebauthn', 'browser', 'dist', 'bundle', 'index.umd.min.js'));
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=31536000, immutable' });
+    return res.end(content);
+  }
   const requested = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
   const path = normalize(join(publicDir, requested));
   if (!path.startsWith(publicDir)) return send(res, 403, { error: 'Forbidden.' });
@@ -213,12 +333,24 @@ async function serve(req, res, url) {
     res.end(content);
   } catch { send(res, 404, { error: 'Not found.' }); }
 }
-export async function createServer() {
+export async function createServer({ env = process.env } = {}) {
+  dataFile = env.DATA_FILE || join(root, 'data', 'grocery.json');
+  const authConfig = createAuthConfig(env);
+  const authData = authConfig.mode === 'passkey' ? await loadAuth(authConfig.dataFile) : { credentials: [] };
+  const sessions = createSessionStore();
+  const ceremonies = createCeremonyStore();
+  const authWriter = authConfig.mode === 'passkey' ? createDurableJsonWriter(authConfig.dataFile) : null;
   state = await load();
   if (migrateMeasurements(state)) await persist();
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      if (url.pathname.startsWith('/api/auth/')) { await authApi(req, res, url, authConfig, authData, sessions, ceremonies, authWriter); return; }
+      if (url.pathname.startsWith('/api/') && authConfig.mode === 'passkey') {
+        const session = parseCookies(req.headers.cookie).basket_session;
+        if (!sessions.isAuthenticated(session)) { res.setHeader('Set-Cookie', clearSessionCookie()); return send(res, 401, { error: 'Sign in with your passkey to continue.' }); }
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !isUnsafeRequestOriginAllowed(req.headers.origin, authConfig.origin)) return send(res, 403, { error: 'Request origin is not allowed.' });
+      }
       if (url.pathname.startsWith('/api/')) await api(req, res, url); else await serve(req, res, url);
     } catch (error) {
       console.error(error);
