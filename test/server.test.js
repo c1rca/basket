@@ -57,6 +57,11 @@ test('Compose applies service security controls and uses the health endpoint', a
   assert.match(compose, /require\('http'\)\.get\('http:\/\/127\.0\.0\.1:4173\/healthz'/);
 });
 
+test('production image installs Node dependencies from the committed lockfile', async () => {
+  const dockerfile = await readFile(new URL('../Dockerfile', import.meta.url), 'utf8');
+  assert.match(dockerfile, /COPY package\.json package-lock\.json \.\/\nRUN npm ci/);
+});
+
 test('passkey mode protects list data and reports unauthenticated status', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'basket-token-'));
   const tokenFile = join(dir, 'bootstrap-token');
