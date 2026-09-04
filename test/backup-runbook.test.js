@@ -34,3 +34,18 @@ test('operator documentation covers verified backup and stop-before-restore proc
   assert.match(readme, /docker compose stop basket/);
   assert.match(readme, /docker compose up -d basket/);
 });
+
+test('operator documentation explains safe optional passkey configuration', async () => {
+  const [readme, example] = await Promise.all([
+    readFile(new URL('../README.md', import.meta.url), 'utf8'),
+    readFile(new URL('../.env.example', import.meta.url), 'utf8')
+  ]);
+  assert.match(readme, /## Optional passkey authentication/);
+  assert.match(readme, /AUTH_MODE=passkey/);
+  assert.match(readme, /PUBLIC_ORIGIN/);
+  assert.match(readme, /WEBAUTHN_RP_ID/);
+  assert.match(readme, /BOOTSTRAP_TOKEN_FILE/);
+  assert.match(readme, /0600|chmod 600/);
+  assert.match(readme, /remove|delete/i);
+  assert.match(example, /AUTH_MODE=off/);
+});

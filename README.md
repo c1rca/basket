@@ -83,6 +83,28 @@ docker compose config
 
 `HOUSEHOLD_INITIALS` is optional and is read from the local `.env` file by Docker Compose. It is never hard-coded in the app and `.env` is ignored by Git. Use comma-separated names; Basket displays their initials in the header. Leave it blank to hide the avatars.
 
+## Optional passkey authentication
+
+Basket starts with `AUTH_MODE=off`, so an existing private deployment keeps anonymous access until passkeys are explicitly enabled. For a public deployment, use an HTTPS origin and make the WebAuthn RP ID exactly its hostname. Create the bootstrap secret outside the checkout with owner-only permissions; do not place its value in `.env`, Compose files, shell history, backups, or Git.
+
+```bash
+umask 077
+mkdir -p /secure/path/basket
+openssl rand -hex 32 > /secure/path/basket/bootstrap-token
+chmod 600 /secure/path/basket/bootstrap-token
+```
+
+Set these values in the ignored local `.env` file (replace the example domain):
+
+```dotenv
+AUTH_MODE=passkey
+PUBLIC_ORIGIN=https://basket.example.com
+WEBAUTHN_RP_ID=basket.example.com
+BOOTSTRAP_TOKEN_FILE=/secure/path/basket/bootstrap-token
+```
+
+Then start only the service with `docker compose up -d --build basket` and open the exact `PUBLIC_ORIGIN`. The first enrollment asks for the bootstrap token and creates the first passkey; subsequent enrollment attempts are rejected. Keep `BOOTSTRAP_TOKEN_FILE` present and mode `0600` while passkey mode is enabled because startup fails closed without it. Never remove the secret until passkey mode is disabled and the service has been safely stopped; do not reuse it for another instance. The browser session cookie is `Secure`, `HttpOnly`, and `SameSite=Strict`, so HTTPS termination must preserve the original public origin.
+
 ## Repository safety
 
 The `.gitignore` and `.dockerignore` exclude runtime grocery data, local environment files, virtual environments, dependencies, logs, backups, plans, and Hermes/session artifacts. Do not force-add ignored files.
