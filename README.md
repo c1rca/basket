@@ -28,6 +28,36 @@ To remove all local Basket data as well:
 docker compose down -v
 ```
 
+## Backup and restore
+
+Back up the JSON file from the host location where Basket stores it. The command copies the file without modifying it, restricts both output files to the owner, and writes a SHA-256 manifest. Store the resulting JSON and `.sha256` file outside the application checkout.
+
+```bash
+./scripts/backup-data.sh /path/to/grocery.json /secure/path/to/backups
+sha256sum -c /secure/path/to/backups/grocery-YYYYMMDD-HHMMSS.json.sha256
+```
+
+For a Compose deployment, first copy the current file from the service to a private host location, then invoke the backup command against that copy:
+
+```bash
+umask 077
+mkdir -p ./private-backup-staging
+docker compose cp basket:/app/data/grocery.json ./private-backup-staging/grocery.json
+./scripts/backup-data.sh ./private-backup-staging/grocery.json /secure/path/to/backups
+rm -f ./private-backup-staging/grocery.json
+```
+
+To restore, verify the selected snapshot first. Stop Basket before replacing its data; never use `docker compose down -v`, which removes the data volume. For Compose, copy the verified snapshot into the stopped service's volume and then start only Basket:
+
+```bash
+sha256sum -c /secure/path/to/backups/grocery-YYYYMMDD-HHMMSS.json.sha256
+docker compose stop basket
+docker compose cp /secure/path/to/backups/grocery-YYYYMMDD-HHMMSS.json basket:/app/data/grocery.json
+docker compose up -d basket
+```
+
+Keep the previous verified backup until the restored service has passed `/healthz` and its list data has been checked. The service must be stopped during restore to avoid replacing a file while it is being written.
+
 ## Local development
 
 Requires Node.js 20+ and Python 3 with `venv` support.
