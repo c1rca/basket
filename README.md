@@ -85,12 +85,13 @@ docker compose config
 
 ## Optional passkey authentication
 
-Basket starts with `AUTH_MODE=off`, so an existing private deployment keeps anonymous access until passkeys are explicitly enabled. For a public deployment, use an HTTPS origin and make the WebAuthn RP ID exactly its hostname. Create the bootstrap secret outside the checkout with owner-only permissions; do not place its value in `.env`, Compose files, shell history, backups, or Git.
+Basket starts with `AUTH_MODE=off`, so an existing private deployment keeps anonymous access until passkeys are explicitly enabled. For a public deployment, use an HTTPS origin and make the WebAuthn RP ID exactly its hostname. Create the bootstrap secret outside the checkout with owner-only permissions; do not place its value in `.env`, Compose files, shell history, backups, or Git. The container runs as UID/GID `10001`, so a mode-`0600` bind-mounted token must be owned by that account.
 
 ```bash
 umask 077
 mkdir -p /secure/path/basket
 openssl rand -hex 32 > /secure/path/basket/bootstrap-token
+sudo chown 10001:10001 /secure/path/basket/bootstrap-token
 chmod 600 /secure/path/basket/bootstrap-token
 ```
 

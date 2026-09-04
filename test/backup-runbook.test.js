@@ -46,6 +46,7 @@ test('operator documentation explains safe optional passkey configuration', asyn
   assert.match(readme, /WEBAUTHN_RP_ID/);
   assert.match(readme, /BOOTSTRAP_TOKEN_FILE/);
   assert.match(readme, /0600|chmod 600/);
+  assert.match(readme, /10001/);
   assert.match(readme, /remove|delete/i);
   assert.match(example, /AUTH_MODE=off/);
 });
