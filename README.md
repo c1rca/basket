@@ -34,9 +34,11 @@ Requires Node.js 20+ and Python 3 with `venv` support.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install recipe-scrapers==15.11.0
+.venv/bin/pip install --require-hashes -r requirements.lock
 PORT=4187 DATA_FILE=./data/grocery.json HOUSEHOLD_INITIALS='Sam,Jordan' npm run dev
 ```
+
+`requirements.lock` pins and hashes the full Python dependency graph. When intentionally updating the direct importer dependency, update `requirements.in`, regenerate the lock with `uv pip compile --generate-hashes --output-file requirements.lock requirements.in`, and review both files.
 
 The recipe importer uses the same `recipe-scrapers` library family as Tandoor. It accepts public HTTP(S) links only and always shows a review step before changing the list.
 
