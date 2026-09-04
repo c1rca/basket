@@ -62,6 +62,20 @@ export function createAuthConfig(env = process.env) {
 
 export const isUnsafeRequestOriginAllowed = (origin, expectedOrigin) => origin === expectedOrigin;
 
+export function createRateLimiter({ limit, windowMs, now = Date.now }) {
+  const entries = new Map();
+  return {
+    allow(key) {
+      const current = now();
+      const entry = entries.get(key);
+      if (!entry || current >= entry.resetAt) { entries.set(key, { count: 1, resetAt: current + windowMs }); return true; }
+      if (entry.count >= limit) return false;
+      entry.count += 1;
+      return true;
+    }
+  };
+}
+
 function parseCookies(header = '') { return Object.fromEntries(header.split(';').map(x => x.trim().split('=').map(decodeURIComponent)).filter(x => x.length === 2)); }
 function base64url(bytes) { return Buffer.from(bytes).toString('base64url'); }
 function fromBase64url(value) { return Uint8Array.from(Buffer.from(value, 'base64url')); }
@@ -215,7 +229,7 @@ async function importRecipe(rawUrl) {
     throw Object.assign(new Error('Could not import that recipe. Try another recipe page.'), { status: 422 });
   }
 }
-async function authApi(req, res, url, config, authData, sessions, ceremonies, authWriter) {
+async function authApi(req, res, url, config, authData, sessions, ceremonies, authWriter, authLimiter) {
   const sessionId = parseCookies(req.headers.cookie).basket_session;
   const authenticated = config.mode === 'passkey' && sessions.isAuthenticated(sessionId);
   if (req.method === 'GET' && url.pathname === '/api/auth/status') {
@@ -224,6 +238,7 @@ async function authApi(req, res, url, config, authData, sessions, ceremonies, au
   }
   if (config.mode !== 'passkey') return send(res, 404, { error: 'Passkey authentication is disabled.' });
   if (req.method === 'POST' && !isUnsafeRequestOriginAllowed(req.headers.origin, config.origin)) return send(res, 403, { error: 'Request origin is not allowed.' });
+  if (req.method === 'POST' && !authLimiter.allow(req.socket.remoteAddress || 'unknown')) return send(res, 429, { error: 'Too many authentication attempts. Try again later.' });
   if (req.method === 'POST' && url.pathname === '/api/auth/register/options') {
     const input = await body(req);
     if (authData.credentials.length || input.bootstrapToken !== config.bootstrapToken) return send(res, 403, { error: 'Bootstrap enrollment is unavailable.' });
@@ -347,6 +362,8 @@ export async function createServer({ env = process.env } = {}) {
   const authData = authConfig.mode === 'passkey' ? await loadAuth(authConfig.dataFile) : { credentials: [] };
   const sessions = createSessionStore();
   const ceremonies = createCeremonyStore();
+  const authLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
+  const importLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
   const authWriter = authConfig.mode === 'passkey' ? createDurableJsonWriter(authConfig.dataFile) : null;
   state = await load();
   if (migrateMeasurements(state)) await persist();
@@ -354,12 +371,13 @@ export async function createServer({ env = process.env } = {}) {
     try {
       const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
       if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, { ok: true });
-      if (url.pathname.startsWith('/api/auth/')) { await authApi(req, res, url, authConfig, authData, sessions, ceremonies, authWriter); return; }
+      if (url.pathname.startsWith('/api/auth/')) { await authApi(req, res, url, authConfig, authData, sessions, ceremonies, authWriter, authLimiter); return; }
       if (url.pathname.startsWith('/api/') && authConfig.mode === 'passkey') {
         const session = parseCookies(req.headers.cookie).basket_session;
         if (!sessions.isAuthenticated(session)) { res.setHeader('Set-Cookie', clearSessionCookie()); return send(res, 401, { error: 'Sign in with your passkey to continue.' }); }
         if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !isUnsafeRequestOriginAllowed(req.headers.origin, authConfig.origin)) return send(res, 403, { error: 'Request origin is not allowed.' });
       }
+      if (req.method === 'POST' && url.pathname === '/api/recipe-import' && !importLimiter.allow(req.socket.remoteAddress || 'unknown')) return send(res, 429, { error: 'Too many recipe imports. Try again later.' });
       if (url.pathname.startsWith('/api/')) await api(req, res, url); else await serve(req, res, url);
     } catch (error) {
       console.error(error);

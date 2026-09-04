@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { rankedSuggestions, cleanName, validateRecipeUrl, splitIngredient, migrateMeasurements, householdInitials, removeUsual, createAuthConfig, isUnsafeRequestOriginAllowed, createServer } from '../server.js';
+import { rankedSuggestions, cleanName, validateRecipeUrl, splitIngredient, migrateMeasurements, householdInitials, removeUsual, createAuthConfig, createRateLimiter, isUnsafeRequestOriginAllowed, createServer } from '../server.js';
 
 async function request(server, path, { method = 'GET', headers = {}, body } = {}) {
   const address = server.address();
@@ -78,6 +78,17 @@ test('cookie-authenticated unsafe requests require the configured origin', () =>
   assert.equal(isUnsafeRequestOriginAllowed('https://basket.test', 'https://basket.test'), true);
   assert.equal(isUnsafeRequestOriginAllowed('https://evil.test', 'https://basket.test'), false);
   assert.equal(isUnsafeRequestOriginAllowed(undefined, 'https://basket.test'), false);
+});
+
+test('fixed-window rate limiter rejects excess requests and resets after its window', () => {
+  let now = 10_000;
+  const limiter = createRateLimiter({ limit: 2, windowMs: 1_000, now: () => now });
+  assert.equal(limiter.allow('192.0.2.1'), true);
+  assert.equal(limiter.allow('192.0.2.1'), true);
+  assert.equal(limiter.allow('192.0.2.1'), false);
+  assert.equal(limiter.allow('192.0.2.2'), true);
+  now += 1_000;
+  assert.equal(limiter.allow('192.0.2.1'), true);
 });
 
 test('every passkey ceremony POST requires the configured exact origin', async () => {
