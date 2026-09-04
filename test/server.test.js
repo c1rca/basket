@@ -80,6 +80,22 @@ test('cookie-authenticated unsafe requests require the configured origin', () =>
   assert.equal(isUnsafeRequestOriginAllowed(undefined, 'https://basket.test'), false);
 });
 
+test('every passkey ceremony POST requires the configured exact origin', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'basket-origin-'));
+  const tokenFile = join(dir, 'bootstrap-token');
+  await writeFile(tokenFile, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
+  const { server } = await authServer({ AUTH_MODE: 'passkey', PUBLIC_ORIGIN: 'https://basket.test', WEBAUTHN_RP_ID: 'basket.test', BOOTSTRAP_TOKEN_FILE: tokenFile });
+  try {
+    for (const headers of [{ 'Content-Type': 'application/json' }, { Origin: 'https://evil.test', 'Content-Type': 'application/json' }]) {
+      const result = await request(server, '/api/auth/register/options', { method: 'POST', headers, body: JSON.stringify({ bootstrapToken: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' }) });
+      assert.equal(result.status, 403);
+      assert.deepEqual(result.body, { error: 'Request origin is not allowed.' });
+    }
+    const allowed = await request(server, '/api/auth/register/options', { method: 'POST', headers: { Origin: 'https://basket.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ bootstrapToken: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' }) });
+    assert.equal(allowed.status, 200);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 test('serves the pinned WebAuthn browser bundle without exposing node_modules', async () => {
   const { server } = await authServer();
   try {

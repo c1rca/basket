@@ -223,6 +223,7 @@ async function authApi(req, res, url, config, authData, sessions, ceremonies, au
     return send(res, 200, { mode: config.mode, authenticated, canBootstrap: config.mode === 'passkey' && authData.credentials.length === 0 });
   }
   if (config.mode !== 'passkey') return send(res, 404, { error: 'Passkey authentication is disabled.' });
+  if (req.method === 'POST' && !isUnsafeRequestOriginAllowed(req.headers.origin, config.origin)) return send(res, 403, { error: 'Request origin is not allowed.' });
   if (req.method === 'POST' && url.pathname === '/api/auth/register/options') {
     const input = await body(req);
     if (authData.credentials.length || input.bootstrapToken !== config.bootstrapToken) return send(res, 403, { error: 'Bootstrap enrollment is unavailable.' });
